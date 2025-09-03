@@ -13,11 +13,15 @@ from annet.adapters.netbox.common.adapter import (
 )
 from annet.adapters.netbox.common.storage_base import BaseNetboxStorage
 from annet.storage import Storage
+from .models import (
+    IpAddressV37, NetboxDeviceV37, InterfaceV37, PrefixV37,
+    FHRPGroupAssignmentV37, FHRPGroupV37,
+)
 
-from .models import InterfaceV37, IpAddressV37, NetboxDeviceV37, PrefixV37
 
-
-class NetboxV37Adapter(NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37]):
+class NetboxV37Adapter(NetboxAdapter[
+    NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37, FHRPGroupV37, FHRPGroupAssignmentV37,
+]):
     def __init__(
         self,
         storage: Storage,
@@ -45,6 +49,7 @@ class NetboxV37Adapter(NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37
             list[InterfaceV37],
             recipe=[
                 link_constant(P[InterfaceV37].ip_addresses, factory=list),
+                link_constant(P[InterfaceV37].fhrp_groups, factory=list),
                 link_constant(P[InterfaceV37].lag_min_links, value=None),
             ],
         )
@@ -59,9 +64,25 @@ class NetboxV37Adapter(NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37
             list[api_models.Prefix],
             list[PrefixV37],
         )
+        self.convert_fhrp_group_assignments = get_converter(
+            list[api_models.FHRPGroupAssignmentBrief],
+            list[FHRPGroupAssignmentV37],
+            recipe=[
+                link_constant(P[FHRPGroupAssignmentV37].group, value=None),
+                link_function(lambda model: model.group.id, P[FHRPGroupAssignmentV37].fhrp_group_id),
+            ]
+        )
+        self.convert_fhrp_groups = get_converter(
+            list[api_models.FHRPGroup],
+            list[FHRPGroupV37],
+        )
 
-    def list_all_fqdns(self) -> list[str]:
-        return [d.name for d in self.netbox.dcim_all_devices_brief().results]
+    def list_fqdns(self, query: dict[str, list[str]] | None = None) -> list[str]:
+        query = query or {}
+        return [
+            d.name
+            for d in self.netbox.dcim_all_devices_brief(**query).results
+        ]
 
     def list_devices(self, query: dict[str, list[str]]) -> list[NetboxDeviceV37]:
         return [self.convert_device(dev) for dev in self.netbox.dcim_all_devices(**query).results]
@@ -81,13 +102,27 @@ class NetboxV37Adapter(NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37
     def list_ipprefixes(self, prefixes: list[str]) -> list[PrefixV37]:
         return self.convert_ip_prefixes(self.netbox.ipam_all_prefixes(prefix=prefixes).results)
 
+    def list_fhrp_group_assignments(
+            self, iface_ids: list[int],
+    ) -> list[FHRPGroupAssignmentV37]:
+        raw_assignments = self.netbox.ipam_all_fhrp_group_assignments_by_interface(
+            interface_id=iface_ids,
+        )
+        return self.convert_fhrp_group_assignments(raw_assignments.results)
 
-class NetboxStorageV37(BaseNetboxStorage[NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37]):
+    def list_fhrp_groups(self, ids: list[int]) -> list[FHRPGroupV37]:
+        raw_groups = self.netbox.ipam_all_fhrp_groups_by_id(id=list(ids))
+        return self.convert_fhrp_groups(raw_groups.results)
+
+
+class NetboxStorageV37(BaseNetboxStorage[
+    NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37, FHRPGroupV37, FHRPGroupAssignmentV37,
+]):
     def _init_adapter(
-        self,
-        url: str,
-        token: str,
-        ssl_context: ssl.SSLContext | None,
-        threads: int,
-    ) -> NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37]:
+            self,
+            url: str,
+            token: str,
+            ssl_context: ssl.SSLContext | None,
+            threads: int,
+    ) -> NetboxAdapter[NetboxDeviceV37, InterfaceV37, IpAddressV37, PrefixV37, FHRPGroupV37, FHRPGroupAssignmentV37]:
         return NetboxV37Adapter(self, url, token, ssl_context, threads)

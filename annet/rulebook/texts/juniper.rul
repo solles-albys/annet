@@ -18,6 +18,11 @@ system
     ntp
         server *
         source-address *
+    syslog
+        host *
+            match
+        file messages
+            match
 
 routing-options
     autonomous-system *
@@ -67,6 +72,8 @@ interfaces
             description ~
             mtu *
             vlan-tags
+            family inet6
+                address * %diff_logic=juniper.iface.ipv6_addr
         description ~
         mtu *
         hold-time
@@ -102,8 +109,12 @@ policy-options
     community ~
     prefix-list ~
     policy-statement *
-        ~                 %ordered
-            ~             %global
+        term *               %ordered
+            then
+                community ~  %ordered
+                ~
+            ~                %global
+        ~                    %global
 
 
 firewall
