@@ -15,7 +15,7 @@ aaa ~
 
 no password strength-check
 username
-tacacs-server
+tacacs server
 
 radius
 radius-server
